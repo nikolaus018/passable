@@ -478,4 +478,36 @@ final class StructureAnalyzerTests: XCTestCase {
         // Last frame (past 7 minutes!) is faithfully populated, not zeroed.
         XCTAssertEqual(sec[total - 1], Float(total - 1) / Float(total), accuracy: 1e-5)
     }
+
+    /// A voice whose reverb fills the gaps between its lines (8 dB under
+    /// its words) breathes at its own depth, and its breaths are found
+    /// there; a dry one (silent between lines) keeps the rule's depth and
+    /// no breaths of its own.
+    func testABreathIsAsDeepAsTheVoiceFallsBetweenItsLines() {
+        let sr = AudioIO.sampleRate
+        func voice(gapGain: Double) -> (StemAudio, [VocalLine]) {
+            // Lines of 1.8 s, gaps of 0.4 s, for 40 s.
+            var x = [Float](repeating: 0, count: Int(40 * sr))
+            var lines: [VocalLine] = []
+            var t = 0.5
+            while t + 2.2 < 40 {
+                lines.append(VocalLine(start: t, end: t + 1.8, words: 6, repeats: 0))
+                t += 2.2
+            }
+            for k in x.indices {
+                let s = Double(k) / sr
+                let sung = lines.contains { s >= $0.start && s < $0.end }
+                x[k] = Float((sung ? 0.3 : 0.3 * gapGain) * sin(2 * Double.pi * 330 * s))
+            }
+            return (StemAudio(left: MappedChannel(samples: x), right: MappedChannel(samples: x)), lines)
+        }
+        let (wet, wetLines) = voice(gapGain: pow(10, -8.0 / 20))
+        let depth = TrackStructure.breathDepth(wet, lines: wetLines)
+        XCTAssertNotNil(depth)
+        XCTAssertEqual(depth ?? 0, 8, accuracy: 1)
+        XCTAssertTrue(TrackStructure.breaths(wet).isEmpty)
+        XCTAssertGreaterThanOrEqual(TrackStructure.breaths(wet, below: depth! - 1).count / 2, wetLines.count - 2)
+        let (dry, dryLines) = voice(gapGain: 0)
+        XCTAssertEqual(TrackStructure.breathDepth(dry, lines: dryLines), TrackStructure.breathBelow)
+    }
 }

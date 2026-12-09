@@ -92,6 +92,15 @@ struct TrackStructure: Codable, Equatable {
     /// put on (see `VocalPhrasing.cut`).
     var vocalBreaths: [Double]?
     var breathSpans: [Double]?
+    /// How far (dB) the voice falls between two of its lines, as this song
+    /// sings (see `breathDepth`), where that's shallower than
+    /// `breathBelow`: its breaths found at that depth (`shallowBreaths`,
+    /// seconds; on the grid `shallowSpans`), used in place of
+    /// `vocalBreaths`. nil: not measured yet, or a voice that breathes as
+    /// deep as the rule (its own breaths are the rule's).
+    var breathBelowDB: Float?
+    var shallowBreaths: [Double]?
+    var shallowSpans: [Double]?
     /// Compact 4-element sonic/timbre fingerprint in 0…1:
     /// `[brightness, lowWeight, drumPunch, harmonicBalance]`, used by
     /// Auto-Order to group tracks with compatible sonic texture. Optional so
@@ -187,7 +196,11 @@ struct TrackStructure: Codable, Equatable {
     /// dense chorus, is 40 to 80 ms: over a sixteenth (~120 ms) it
     /// averages away, and a cut on the lyrics' line end then went through
     /// the voice half a beat before it really paused.
-    static func breaths(_ vocals: StemAudio) -> [Double] {
+    static func breaths(_ vocals: StemAudio) -> [Double] { breaths(vocals, below: breathBelow) }
+
+    /// Each 10 ms frame of the voice against what it sings at around there
+    /// (dB; see `breaths`).
+    private static func underLoud(_ vocals: StemAudio) -> [Float] {
         let frame = breathFrame, len = Int(frame * AudioIO.sampleRate)
         let count = vocals.count / len
         guard count > 0 else { return [] }
@@ -205,10 +218,80 @@ struct TrackStructure: Codable, Equatable {
             let around = db[a..<b].sorted()
             return around[(around.count - 1) * 9 / 10]
         }
+        return db.indices.map { db[$0] - loud[$0 / perSecond] }
+    }
+
+    /// How far a voice falls between its lines as this song sings them:
+    /// at each gap between two lines the lyrics heard (from a little
+    /// before one ends to a little after the next starts), the lowest it
+    /// stays for `breathLeast`, under what it sings at around there; the
+    /// median of those, at most `breathBelow`, at least `breathFloor`.
+    /// nil: too few gaps to tell. A dry voice falls `breathBelow` and
+    /// more at half its line ends; one drenched in reverb and delay (emo
+    /// rap, a sung-rap hook doubled and echoed) 4 to 9 dB, its tails
+    /// filling every gap: at the rule's depth it had a breath every three
+    /// to eight seconds of singing, against one a second for the rest,
+    /// and its voices were cut through words or let in bars late.
+    static func breathDepth(_ vocals: StemAudio, lines: [VocalLine]) -> Float? {
+        let under = underLoud(vocals)
+        let run = Int((breathLeast / breathFrame).rounded())
+        guard under.count > run else { return nil }
+        // (Held over a breath's least length: the most it rises in it.)
+        let held: [Float] = under.indices.map { f in under[f..<min(under.count, f + run)].max()! }
+        let sorted = lines.sorted { $0.start < $1.start }
+        var depths: [Float] = []
+        for (p, q) in zip(sorted, sorted.dropFirst()) where q.start - p.end <= 3 {
+            let a = Int(((p.end - 0.15) / breathFrame).rounded(.down)), b = Int(((q.start + 0.15) / breathFrame).rounded(.up))
+            guard b - a >= Int(0.3 / breathFrame), a >= 0, b <= held.count else { continue }
+            depths.append(-held[a..<b].min()!)
+        }
+        guard depths.count >= 8 else { return nil }
+        depths.sort()
+        return min(breathBelow, max(breathFloor, depths[depths.count / 2]))
+    }
+
+    /// dB under what this voice sings at that a sixteenth of it counts as
+    /// silent when it's cut on (see `VocalPhrasing.cut`): the rule's
+    /// `VocalPhrasing.quietBelow`, less as much as the voice breathes
+    /// shallower than `breathBelow` (`breathDepth`), down to 8. A voice
+    /// whose reverb fills every gap 8 dB under its words never fell 16 dB
+    /// for a whole sixteenth: no gap to cut on anywhere near.
+    var quietBelow: Float {
+        guard Self.useShallowQuiet, let depth = breathBelowDB, depth < Self.breathBelow else { return VocalPhrasing.quietBelow }
+        return max(8, VocalPhrasing.quietBelow - (Self.breathBelow - depth))
+    }
+    nonisolated(unsafe) static var useShallowQuiet = true
+
+    /// Whether a song's breaths at its own depth are used (see
+    /// `breathDepth`). (Variable only for passable-render's trials.)
+    nonisolated(unsafe) static var useShallowBreaths = true
+
+    /// The least depth `breathDepth` gives: under it a dip is a consonant.
+    static let breathFloor: Float = 6
+
+    /// Measures, once its words are in, how deep this voice breathes
+    /// (`breathDepth`) and, where that's shallower than the rule, its
+    /// breaths at that depth. True if anything changed (to be saved).
+    mutating func calibrateBreaths(_ vocals: StemAudio?, grid: BeatGrid) -> Bool {
+        guard breathBelowDB == nil, let vocals, let lines = vocalLines, lyricsTried != nil else { return false }
+        let depth = Self.breathDepth(vocals, lines: lines) ?? Self.breathBelow
+        breathBelowDB = depth
+        if depth < Self.breathBelow {
+            shallowBreaths = Self.breaths(vocals, below: depth)
+            shallowSpans = shallowBreaths.map { $0.map { grid.bars(at: $0) * Double(VocalPhrasing.slots) } }
+        }
+        return true
+    }
+
+    static func breaths(_ vocals: StemAudio, below: Float) -> [Double] {
+        let frame = breathFrame
+        let under = underLoud(vocals)
+        let count = under.count
+        guard count > 0 else { return [] }
         let run = Int((breathLeast / frame).rounded())
         var out: [Double] = [], start: Int?
         for f in 0...count {
-            let quiet = f < count && db[f] < loud[f / perSecond] - breathBelow
+            let quiet = f < count && under[f] < -below
             if quiet { start = start ?? f; continue }
             if let s = start, f - s >= run { out += [Double(s) * frame, Double(f) * frame] }
             start = nil
@@ -711,6 +794,7 @@ extension TrackStructure {
         lyricsTried = tried
         linesVersion = Self.linesVersion
         breathSpans = vocalBreaths.map { $0.map { grid.bars(at: $0) * Double(VocalPhrasing.slots) } }
+        shallowSpans = shallowBreaths.map { $0.map { grid.bars(at: $0) * Double(VocalPhrasing.slots) } }
         // (The words aren't used for the hooks: tried, lines that come
         // back counting as much as harmony that does, placement chased
         // hooks into worse handovers.)
@@ -917,7 +1001,7 @@ extension TrackStructure {
     /// as ranges in sixteenths from `origin`. Empty for songs measured
     /// before breaths were.
     func breaths(from: Double, to: Double, origin: Double) -> [ClosedRange<Double>] {
-        guard let spans = breathSpans else { return [] }
+        guard let spans = (Self.useShallowBreaths ? shallowSpans : nil) ?? breathSpans else { return [] }
         var lo = 0, hi = spans.count / 2
         while lo < hi {
             let mid = (lo + hi) / 2
@@ -971,7 +1055,7 @@ extension TrackStructure {
         s.vocalSixteenthLevel = vocalSixteenthLevel.map { loop($0, per: 16, gone: -90) }
         // (Its breaths up to the loop: from there it doesn't sing.)
         let loopStart = Double(16 * entry)
-        s.breathSpans = breathSpans.map { (spans: [Double]) -> [Double] in
+        func upToLoop(_ spans: [Double]) -> [Double] {
             var kept: [Double] = []
             for k in stride(from: 0, to: spans.count - 1, by: 2) where spans[k + 1] <= loopStart {
                 kept.append(spans[k])
@@ -979,6 +1063,8 @@ extension TrackStructure {
             }
             return kept
         }
+        s.breathSpans = breathSpans.map(upToLoop)
+        s.shallowSpans = shallowSpans.map(upToLoop)
         let none = [Float](repeating: 0, count: 12)
         s.vocalChroma = vocalChroma.map { loop($0, gone: none) }
         s.hookStart = hookStart.map { loop($0, gone: 0) }
@@ -1632,6 +1718,14 @@ enum AutoPlacement {
     /// vocal holes.
     nonisolated(unsafe) static var exitBack = 1.25
 
+    /// Bars before a cut's downbeat that A's voice may leave on a line's
+    /// end, its beat riding on alone after it. (At four, in a dense rap
+    /// verse with no line ending near the cut, A's singer left on one
+    /// nearly three bars back: eleven beats of A's beat with nobody on it
+    /// before B dropped. At two: none, and no set of five got worse.)
+    /// (Variable only for passable-render's trials.)
+    nonisolated(unsafe) static var cutExitBack = 2.0
+
     /// Bars B's voice may wait to come in past where it's due where A's has
     /// already gone (see `entryLatest`): nobody sings while it waits.
     /// (1.25 left B's voice fewer clean entries: over 28 transitions of
@@ -1693,7 +1787,8 @@ enum AutoPlacement {
                                       between: { s.wordEdge(at: Double(base + t + $0) + past) },
                                       breaths: s.breaths(from: Double(base) + earliest * slots - Double(VocalPhrasing.breathReach + 2),
                                                          to: Double(base) + latest * slots + Double(VocalPhrasing.breathReach + 2),
-                                                         origin: Double(base) + target * slots)) {
+                                                         origin: Double(base) + target * slots),
+                                      quietBelow: s.quietBelow) {
             level(base + t + $0)
         }
         return found.map { ($0.at.map { target + $0 / slots } ?? Double(t + $0.slot) / slots, $0.kind) } ?? (target, nil)
@@ -2536,9 +2631,9 @@ enum AutoPlacement {
                                         : sitsOnA(from: n / 2, until: swap) ? n / 2 : swap)
                         func plan(from first: Int, drumsLayer: Bool) -> Plan {
                             let vin = entry(from: first)
-                            // (On a cut A's beat may ride on alone for up to four
-                            // bars after its singer's last line.)
-                            let ahead = n <= 1 ? 0.0 : 1.0, back = n <= 1 ? 4.0 : 3.0
+                            // (On a cut A's beat may ride on alone for up to
+                            // `cutExitBack` bars after its singer's last line.)
+                            let ahead = n <= 1 ? 0.0 : 1.0, back = n <= 1 ? AutoPlacement.cutExitBack : 3.0
                             let out = echo ? AutoPlacement.vocalCut(sa, at: e, opening: false, target: -ahead,
                                                                     earliest: -back, latest: 0)
                                 : exit(for: vin.bar)

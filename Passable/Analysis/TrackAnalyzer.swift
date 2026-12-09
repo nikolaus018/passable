@@ -13,7 +13,15 @@ struct TrackAnalysis: Codable, Equatable {
     /// `Steadiness`); analyses checked another way, or not at all, are
     /// checked on load.
     var tempoCheck: Int?
-    static let tempoCheck = 6
+    static let tempoCheck = 7
+
+    /// Whether the song's tempo is to be checked on load: never checked, or
+    /// checked before the current rule and flagged unsteady (the rule
+    /// changed only for those: see `Steadiness.downbeats`).
+    var needsTempoCheck: Bool {
+        guard let done = tempoCheck else { return true }
+        return done < 6 || (done < Self.tempoCheck && grid.wanders == true)
+    }
     /// Concert-pitch deviation from A4 = 440 Hz, in cents (−50…+50). Optional
     /// so analyses cached before it existed still decode; filled on load.
     var tuningCents: Float?
@@ -66,7 +74,7 @@ enum TrackAnalyzer {
     /// before that was looked at: a song found not to keep its grid gets
     /// its bars one by one, and its structure measured on them.
     static func checkingTempo(_ analysis: TrackAnalysis, stems: [StemKind: StemAudio]) -> TrackAnalysis {
-        guard analysis.tempoCheck != TrackAnalysis.tempoCheck, let tracker = BeatTracker.shared,
+        guard analysis.needsTempoCheck, let tracker = BeatTracker.shared,
               let heard = try? tracker.track(sum(of: Array(stems.values))) else { return analysis }
         var checked = analysis
         checked.tempoCheck = TrackAnalysis.tempoCheck

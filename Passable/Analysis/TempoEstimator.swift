@@ -274,6 +274,13 @@ enum Steadiness {
         // partner over eight bars), but nor are the tracker's beats bars
         // to go by: the grid's bars, bridged in and out.
         if range >= 0.08 {
+            // (Unless one tempo still sits on the tracked beats: half of
+            // them within 20 ms of the grid, it doesn't drift, and the
+            // jumps were the tracker's, losing a sparse trap kit between
+            // its hits. Two programmed songs, a Lil Tracy trap beat and a
+            // dancehall riddim, sat 8 and 13 ms off their grids and were
+            // only ever cut in and out.)
+            if off.map({ abs($0 - middle) }).sorted()[off.count / 2] < 0.02 { return nil }
             let count = Int((duration - grid.firstDownbeat) / grid.barSeconds) + 2
             return (0..<count).map { grid.firstDownbeat + Double($0) * grid.barSeconds }
         }

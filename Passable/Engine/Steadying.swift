@@ -124,6 +124,9 @@ enum Steadying {
                 made.structure?.setLines(structure.vocalLines, tried: structure.lyricsTried, grid: made.grid)
                 StemCache.saveAnalysis(made, to: folder)
             }
+            if made.structure?.calibrateBreaths(steady[.vocals], grid: made.grid) == true {
+                StemCache.saveAnalysis(made, to: folder)
+            }
             return (folder, steady, made)
         }
         // Its analysis: the song's, on a constant grid from its first
@@ -137,6 +140,7 @@ enum Steadying {
             made.structure?.heardReference = TrackStructure.heardReference(stems: steady, grid: made.grid)
             made.structure?.setLines(old.vocalLines.map { $0.map { moved($0, warp) } }, tried: old.lyricsTried,
                                      grid: made.grid)
+            _ = made.structure?.calibrateBreaths(steady[.vocals], grid: made.grid)
         }
         StemCache.saveAnalysis(made, to: folder)
         for item in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []

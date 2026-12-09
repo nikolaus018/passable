@@ -107,9 +107,13 @@ final class TrackProcessor: @unchecked Sendable {
             if modelVocals { StemCache.markModelVocals(directory) }
             if StemRoformer.isAvailable {
                 StemCache.markRoformerStems(directory)
-                StemCache.markBlendedBass(directory)
+                // (Only where HTDemucs was there to blend in: a build
+                // without it, such as a fresh checkout's, would otherwise
+                // mark the stem model's bass alone as done for good.)
+                if StemSeparator.isAvailable { StemCache.markBlendedBass(directory) }
             }
-        } else if StemRoformer.isAvailable, StemCache.hasRoformerStems(directory), !StemCache.hasBlendedBass(directory) {
+        } else if StemRoformer.isAvailable, StemSeparator.isAvailable, StemCache.hasRoformerStems(directory),
+                  !StemCache.hasBlendedBass(directory) {
             // Separated by the stem model before its bass was blended with
             // HTDemucs': the bass line once more, the stems made to add up
             // again, what was derived from the old ones dropped, and the
@@ -134,7 +138,7 @@ final class TrackProcessor: @unchecked Sendable {
                     StemCache.saveAnalysis(analysis, to: directory)
                 }
             }
-            StemCache.markBlendedBass(directory)
+            if StemSeparator.isAvailable { StemCache.markBlendedBass(directory) }
         } else if StemRoformer.isAvailable, !StemCache.hasRoformerStems(directory) {
             // Separated by HTDemucs: drums, bass and melody from the stem
             // model once. The voice is kept (it's the vocal model's, or
@@ -177,7 +181,7 @@ final class TrackProcessor: @unchecked Sendable {
             StemCache.markExact(directory)
             if modelVocals { StemCache.markModelVocals(directory) }
             StemCache.markRoformerStems(directory)
-            StemCache.markBlendedBass(directory)
+            if StemSeparator.isAvailable { StemCache.markBlendedBass(directory) }
         } else if VocalSeparator.isAvailable, !StemCache.hasModelVocals(directory) {
             // Separated before the vocal model: its voice from the model
             // once (the other stems kept, and made to add up again), what
@@ -282,7 +286,7 @@ final class TrackProcessor: @unchecked Sendable {
             Self.mark("beat, key, structure", since: began)
             StemCache.saveAnalysis(analysis, to: directory)
         }
-        if analysis.tempoCheck != TrackAnalysis.tempoCheck {
+        if analysis.needsTempoCheck {
             progress(.analyzing)
             let checked = TrackAnalyzer.checkingTempo(analysis, stems: stems)
             if checked != analysis {
@@ -317,6 +321,10 @@ final class TrackProcessor: @unchecked Sendable {
             case .failed:
                 break
             }
+        }
+        // How deep its voice breathes, now its lines are known.
+        if analysis.structure?.calibrateBreaths(stems[.vocals], grid: analysis.grid) == true {
+            StemCache.saveAnalysis(analysis, to: directory)
         }
         // A drummer's song plays with its bars made even, so it can be
         // beat-matched (see `Steadying`).

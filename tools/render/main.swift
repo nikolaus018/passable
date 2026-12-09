@@ -19,10 +19,10 @@ while !args.isEmpty {
     switch a {
     case "--out": outDir = URL(fileURLWithPath: args.removeFirst())
     case "--whole": whole = true
-    case "--fidelity", "--exact", "--stretch", "--moves", "--seams", "--report", "--steps", "-v", "--levels", "--renditions", "--stretch-time", "--upgrade-vox", "--upgrade-bass", "--aac-peaks", "--limiter", "--tempos", "--order-only", "--scores", "--measures", "--twins", "--prune-dry", "--prune-now", "--dry", "--as-listed", "--energy", "--club", "--vocals", "--grids", "--shifts", "--word-times", "--breaths", "--clicks", "--parts", "--hooks", "--hook-first", "--lock-log", "--pair-points", "--write-measured": break
+    case "--fidelity", "--exact", "--stretch", "--moves", "--seams", "--report", "--steps", "-v", "--levels", "--renditions", "--stretch-time", "--upgrade-vox", "--upgrade-bass", "--aac-peaks", "--limiter", "--tempos", "--order-only", "--scores", "--measures", "--twins", "--prune-dry", "--prune-now", "--dry", "--as-listed", "--energy", "--club", "--vocals", "--grids", "--shifts", "--word-times", "--breaths", "--clicks", "--parts", "--no-shallow", "--no-shallow-quiet", "--hooks", "--hook-first", "--lock-log", "--pair-points", "--write-measured": break
     case "--dump-vocals", "--models", "--vocal-step", "--breaths-at", "--phone-mix", "--title", "--bitrate", "--dump-costs": _ = args.removeFirst()
     case "--order": ordered = true
-    case "--detail", "--shakes", "--cut-cost", "--clash-cost", "--arc", "--kick", "--rot", "--exit-back", "--alone-wait", "--under-cap", "--cut-scale", "--hole-scale", "--busy-scale", "--switch-lead", "--drop-penalty", "--opener-weight", "--warm-up", "--relearn", "--clear-margin", "--learn-from", "--measured", "--measured-weight": _ = args.removeFirst()
+    case "--detail", "--cut-back", "--shakes", "--cut-cost", "--clash-cost", "--arc", "--kick", "--rot", "--exit-back", "--alone-wait", "--under-cap", "--cut-scale", "--hole-scale", "--busy-scale", "--switch-lead", "--drop-penalty", "--opener-weight", "--warm-up", "--relearn", "--clear-margin", "--learn-from", "--measured", "--measured-weight": _ = args.removeFirst()
     case "--list":
         let text = try String(contentsOfFile: args.removeFirst(), encoding: .utf8)
         songs += text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
@@ -74,6 +74,9 @@ if let k = CommandLine.arguments.firstIndex(of: "--rot") { SetOrdering.rotations
 if let k = CommandLine.arguments.firstIndex(of: "--kick") { SetOrdering.kickSpan = Int(CommandLine.arguments[k + 1])! }
 if let k = CommandLine.arguments.firstIndex(of: "--arc") { SetOrdering.arcPenalty = Double(CommandLine.arguments[k + 1])! }
 if let k = CommandLine.arguments.firstIndex(of: "--vocal-step") { VocalSeparator.step = Int(CommandLine.arguments[k + 1])! }
+if let k = CommandLine.arguments.firstIndex(of: "--cut-back") { AutoPlacement.cutExitBack = Double(CommandLine.arguments[k + 1])! }
+if CommandLine.arguments.contains("--no-shallow") { TrackStructure.useShallowBreaths = false }
+if CommandLine.arguments.contains("--no-shallow-quiet") { TrackStructure.useShallowQuiet = false }
 if let k = CommandLine.arguments.firstIndex(of: "--exit-back") { AutoPlacement.exitBack = Double(CommandLine.arguments[k + 1])! }
 if let k = CommandLine.arguments.firstIndex(of: "--alone-wait") { AutoPlacement.aloneWait = Double(CommandLine.arguments[k + 1])! }
 if let k = CommandLine.arguments.firstIndex(of: "--under-cap") { AutoPlacement.underCap = Double(CommandLine.arguments[k + 1])! }
@@ -170,7 +173,11 @@ if CommandLine.arguments.contains("--upgrade-vox") || CommandLine.arguments.cont
         }
         if var analysis = StemCache.loadAnalysis(from: dir) {
             analysis.structure?.stemLevel = nil
-            if vox { analysis.structure?.vocalBreaths = nil }
+            if vox {
+                analysis.structure?.vocalBreaths = nil
+                analysis.structure?.breathBelowDB = nil
+                analysis.structure?.shallowBreaths = nil
+            }
             StemCache.saveAnalysis(analysis, to: dir)
         }
         print("upgraded \(SongTitle.of(t.url))")

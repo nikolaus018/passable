@@ -2299,12 +2299,12 @@ enum VocalPhrasing {
     ///   millisecond (`at`, in sixteenths from the target).
     static func cut(opening: Bool, from: Int, through: Int, reference: Float, turns: ((Int) -> Bool)? = nil,
                     inside: ((Int) -> Bool)? = nil, sung: ((Int) -> Bool)? = nil, between: ((Int) -> Bool)? = nil,
-                    breaths: [ClosedRange<Double>] = [], breathsOpen: Bool = false,
+                    breaths: [ClosedRange<Double>] = [], breathsOpen: Bool = false, quietBelow: Float = quietBelow,
                     level: (Int) -> Float) -> (slot: Int, kind: Cut, at: Double?)? {
         guard from <= through else { return nil }
         let song = reference
         let reference = local(reference, from: from, through: through, level: level)
-        func silent(_ k: Int) -> Bool { quiet(level(k), reference) }
+        func silent(_ k: Int) -> Bool { level(k) < reference - quietBelow }
         /// Where the voice itself stops (taken out) or starts (let in) at
         /// sixteenth k, as the audio has it: a silent sixteenth, or one
         /// 10 dB down from the last (up to the next).
@@ -2495,7 +2495,7 @@ enum VocalPhrasing {
         // vocals — Whisper's word spans can stretch over a real breath on B too).
         if !breathsOpen, !breaths.isEmpty, (clean ?? best)?.kind == .through,
            let open = cut(opening: opening, from: from, through: through, reference: song, turns: turns, inside: inside,
-                          sung: sung, between: between, breaths: breaths, breathsOpen: true, level: level),
+                          sung: sung, between: between, breaths: breaths, breathsOpen: true, quietBelow: quietBelow, level: level),
            open.kind != .through {
             return open
         }
@@ -2839,7 +2839,12 @@ enum VocalPhrasing {
     static func reference(_ structure: TrackStructure?) -> Float? { structure?.vocalReference }
 
     /// No more than breath and bleed.
-    static func quiet(_ db: Float, _ reference: Float) -> Bool { db < reference - 16 }
+    static func quiet(_ db: Float, _ reference: Float) -> Bool { db < reference - quietBelow }
+
+    /// dB under what a voice sings at that a sixteenth of it is silent
+    /// (no more than breath and bleed), where a song's own voice doesn't
+    /// breathe shallower (see `TrackStructure.quietBelow`).
+    static let quietBelow: Float = 16
 
     /// `cut` on the audio that plays: master time and kind of the cut
     /// nearest `target`, no earlier than `earliest` and no later than
@@ -2879,8 +2884,9 @@ enum VocalPhrasing {
             let origin = Double(lines.slot) + lines.past, pad = Double(breathReach + 2)
             return lines.song.breaths(from: origin + Double(from) - pad, to: origin + Double(through) + pad, origin: origin)
         } ?? []
+        let quietBelow = lines?.song.quietBelow ?? Self.quietBelow
         let found = cut(opening: opening, from: from, through: through, reference: reference, turns: turns,
-                        inside: inside, sung: sung, between: between, breaths: breaths, level: sixteenth)
+                        inside: inside, sung: sung, between: between, breaths: breaths, quietBelow: quietBelow, level: sixteenth)
         let local = from <= through ? Self.local(reference, from: from, through: through, level: sixteenth) : reference
         // (A moment of the song, in its sixteenths: where its words are.)
         let sungAt: ((Double) -> Bool)? = lines.map { lines in
@@ -2924,7 +2930,7 @@ enum VocalPhrasing {
             }
             // (Through sound: the sixteenth it shuts in, or the one before
             // it opens, isn't quiet.)
-            let through = !quiet(sixteenth(opening ? $0.slot - 1 : $0.slot), local)
+            let through = !(sixteenth(opening ? $0.slot - 1 : $0.slot) < local - quietBelow)
                 && !(opening ? sixteenth($0.slot) - sixteenth($0.slot - 1) >= 10 : sixteenth($0.slot - 1) - sixteenth($0.slot) >= 10)
             let fromT = max(earliest, through ? anchor - Double(turnReach) * slot : anchor - (opening ? slot : slot / 2))
             let toT = min(latest, through ? anchor + Double(turnReach) * slot : anchor + (opening ? slot / 2 : slot))
@@ -3666,8 +3672,9 @@ enum SetBuilder {
                 // breath in its last bars; B's beat drops with its voice
                 // open, or with it joining on its next word.
                 // (On a cut it sings up to it, leaving on a line end in the
-                // last four bars: A's beat may ride on alone after it.)
-                let ahead = edit.bars <= 1 ? 0.0 : 1.0, back = edit.bars <= 1 ? 4.0 : 3.0
+                // last `AutoPlacement.cutExitBack` bars: A's beat may ride on
+                // alone after it.)
+                let ahead = edit.bars <= 1 ? 0.0 : 1.0, back = edit.bars <= 1 ? AutoPlacement.cutExitBack : 3.0
                 if let vocalsA = a.stems[.vocals], let ref = VocalPhrasing.reference(a.loaded.analysis.structure),
                    let cut = VocalPhrasing.cut(vocalsA, offset: aOffset, reference: ref, opening: false,
                                                target: start - ahead * blendBar, earliest: start - back * blendBar,
