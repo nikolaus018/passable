@@ -1545,6 +1545,10 @@ enum AutoPlacement {
     /// What cueing B further in costs, per share of B skipped
     /// (passable-render --cue-weight, for measuring against DJs).
     nonisolated(unsafe) static var cueWeight: Float = 0.4
+    /// Bars A's voice may sing on past where B's starts, to end its
+    /// sentence (passable-render --voice-overlap BEATS; DJs overlap two
+    /// singers for a median 8 beats, Passable for none).
+    nonisolated(unsafe) static var voiceOverlap: Double = 0
     nonisolated(unsafe) static var cutScale: Float = 1.0
     /// How much a blend's level holes and its clutter (three or more
     /// melodies and voices at once) count against a spot (passable-render
@@ -2535,9 +2539,12 @@ enum AutoPlacement {
                             let target = untilB > limit ? limit : AutoPlacement.phraseEnd(before: min(untilB, limit))
                             let after = clashHere ? 0 : target >= limit ? 0.5 : 2
                             let gapBudget = max(0.75, AutoPlacement.exitBack - max(0, untilB - target))
+                            // (A may finish its sentence over B's first words: see
+                            // AutoPlacement.voiceOverlap; never on clashing notes)
+                            let ov = clashHere ? 0 : AutoPlacement.voiceOverlap
                             return AutoPlacement.vocalCut(sa, at: e, opening: false, target: target,
                                                           earliest: max(0, target - gapBudget),
-                                                          latest: min(target + after, max(target, untilB), Double(n)))
+                                                          latest: min(target + after + ov, max(target, untilB + ov), Double(n)))
                         }
                         var plans: [Plan] = []
                         if preset == .mashup {

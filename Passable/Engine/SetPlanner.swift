@@ -3929,7 +3929,10 @@ enum SetBuilder {
                         let gapBudget = max(0.75, AutoPlacement.exitBack - max(0, untilB - target))
                         let earliestOut = start + max(0, target - min(AutoPlacement.exitBack, gapBudget)) * bar
                         let bTightCap = (vocalIn.map { untilB <= $0 + 0.125 ? $0 : untilB }) ?? untilB
-                        let latestOut = start + min(target + after, max(target, untilB), bTightCap, n) * bar
+                        // (A may finish its sentence over B's first words:
+                        // AutoPlacement.voiceOverlap, never on clashing keys)
+                        let ov = keysClash ? 0 : AutoPlacement.voiceOverlap
+                        let latestOut = start + min(target + after + ov, max(target, untilB + ov), bTightCap + ov, n) * bar
                         let cut = VocalPhrasing.cut(vocalsA, offset: aOffset, reference: refA, opening: false,
                                                     target: start + target * bar,
                                                     earliest: earliestOut,

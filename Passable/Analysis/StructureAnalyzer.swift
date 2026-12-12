@@ -170,29 +170,29 @@ final class StructureAnalyzer: @unchecked Sendable {
               let fnArr = out.featureValue(for: "function")?.multiArrayValue else {
             throw PassableError.message("Structure model returned incomplete outputs.")
         }
-        // Read by index, not by a memory offset: Core ML may pad the rows of
-        // its output (a [1, 10, 42000] array laid out with a row stride of
-        // 42016), and the linear subscript is checked against the unpadded
-        // element count, so a long song's last frames threw out of range.
-        var section = [Float](repeating: 0, count: runFrames)
-        let secFrames = min(runFrames, secArr.shape.last?.intValue ?? runFrames)
-        let secLead = [NSNumber](repeating: 0, count: max(0, secArr.shape.count - 1))
-        for t in 0..<secFrames {
-            section[t] = secArr[secLead + [NSNumber(value: t)]].floatValue
-        }
-        // function shape: [1, 10, T]
-        var function = [Float](repeating: 0, count: numLabels * runFrames)
-        let fnShape = fnArr.shape.map(\.intValue)
-        let fnFrames = min(runFrames, fnShape.last ?? runFrames)
-        let fnLead = [NSNumber](repeating: 0, count: max(0, fnShape.count - 2))
-        for c in 0..<min(numLabels, fnShape.count >= 2 ? fnShape[fnShape.count - 2] : numLabels) {
-            let row = c * runFrames
-            let channel = fnLead + [NSNumber(value: c)]
-            for t in 0..<fnFrames {
-                function[row + t] = fnArr[channel + [NSNumber(value: t)]].floatValue
+        return (Self.read(secArr, frames: runFrames)[0], Self.read(fnArr, frames: runFrames, channels: numLabels).flatMap { $0 })
+    }
+
+    /// The model's per-frame outputs: `channels` rows of a [..., C, T]
+    /// array (or the one row of a [..., T] array), each `frames` long.
+    /// Read by index, not by a memory offset: Core ML may pad the rows of
+    /// its output (a [1, 10, 42000] array laid out with a row stride of
+    /// 42016), and the linear subscript is checked against the unpadded
+    /// element count, so a long song's last frames threw out of range and
+    /// every label but the first was read from later frames.
+    static func read(_ array: MLMultiArray, frames: Int, channels: Int = 1) -> [[Float]] {
+        let shape = array.shape.map(\.intValue)
+        let t = min(frames, shape.last ?? frames)
+        let rows = channels > 1 && shape.count >= 2 ? min(channels, shape[shape.count - 2]) : 1
+        let lead = [NSNumber](repeating: 0, count: max(0, shape.count - (channels > 1 ? 2 : 1)))
+        var out = [[Float]](repeating: [Float](repeating: 0, count: frames), count: channels)
+        for c in 0..<rows {
+            let channel = channels > 1 ? lead + [NSNumber(value: c)] : lead
+            for i in 0..<t {
+                out[c][i] = array[channel + [NSNumber(value: i)]].floatValue
             }
         }
-        return (section, function)
+        return out
     }
 
     // MARK: - Spectrogram Extraction (Accelerate)

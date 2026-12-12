@@ -511,3 +511,31 @@ final class StructureAnalyzerTests: XCTestCase {
         XCTAssertEqual(TrackStructure.breathDepth(dry, lines: dryLines), TrackStructure.breathBelow)
     }
 }
+
+import CoreML
+
+/// The structure model's outputs are read by index: Core ML may lay a
+/// [1, C, T] output out with padded rows (row stride > T), which a read by
+/// memory offset through the linear subscript got wrong (a crash past the
+/// unpadded count on songs over 7 minutes, labels read from later frames).
+final class StructureReadTests: XCTestCase {
+    func testPaddedRowsAreReadByIndex() throws {
+        let channels = 3, frames = 5, rowStride = 8
+        let count = channels * rowStride
+        let memory = UnsafeMutablePointer<Float>.allocate(capacity: count)
+        memory.initialize(repeating: -1, count: count)     // padding reads as -1
+        for c in 0..<channels {
+            for t in 0..<frames { memory[c * rowStride + t] = Float(c * 100 + t) }
+        }
+        let array = try MLMultiArray(dataPointer: memory, shape: [1, NSNumber(value: channels), NSNumber(value: frames)],
+                                     dataType: .float32,
+                                     strides: [NSNumber(value: count), NSNumber(value: rowStride), 1]) { $0.deallocate() }
+        let rows = StructureAnalyzer.read(array, frames: frames, channels: channels)
+        for c in 0..<channels {
+            XCTAssertEqual(rows[c], (0..<frames).map { Float(c * 100 + $0) }, "channel \(c)")
+        }
+        // a one-row output, and asking for more frames than it has
+        let one = StructureAnalyzer.read(array, frames: frames + 2)
+        XCTAssertEqual(one[0], (0..<frames).map { Float($0) } + [0, 0])
+    }
+}
