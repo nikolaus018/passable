@@ -51,6 +51,13 @@ enum TransitionPreset: String, CaseIterable, Codable, Identifiable {
 }
 
 struct TransitionBuilder {
+    /// A's melody and drums fade over the rest of the blend after the swap
+    /// rather than dissolving in two bars (passable-render --a-tail, for
+    /// measuring against DJs, who let the outgoing song linger and fade).
+    nonisolated(unsafe) static var aTail = false
+    /// B's melody comes in with the low swap (passable-render --b-with-swap).
+    nonisolated(unsafe) static var bMelodyWithSwap = false
+
     /// Master-timeline seconds where B enters (bar 0 of the transition).
     let start: Double
     let barSeconds: Double
@@ -1249,20 +1256,24 @@ struct TransitionBuilder {
                 // there's never more than one song's harmony for long.
                 let lift = min(out, underUntil ?? out)
                 let bMelFilter = carry ? 0.68 : 0.74
-                let bMelOpen = carry ? q + 1.0 : q + max(1, q / 2)
-                if under > 0.25, lift > q + 0.01 {
+                // (passable-render --b-with-swap: B's melody comes in with
+                // its kick and bass, opening over a bar, as a DJ's quick mix
+                // brings the whole song in)
+                let bMelAt = Self.bMelodyWithSwap && !carry ? min(q, sw) : q
+                let bMelOpen = Self.bMelodyWithSwap && !carry ? bMelAt + 1.0 : carry ? q + 1.0 : q + max(1, q / 2)
+                if under > 0.25, lift > bMelAt + 0.01 {
                     // Under A's voice for as long as it sings (gentle volume +
                     // mid vocal pocket), then smoothly riding up to full over
                     // two beats as A's singer finishes.
                     let held = pow(10, -min(under, AutoPlacement.underCap) / 20)
-                    bringIn(.other, at: q, filter: bMelFilter, open: bMelOpen, level: held)
-                    let liftStart = max(q + 0.01, lift - 0.25)
+                    bringIn(.other, at: bMelAt, filter: bMelFilter, open: bMelOpen, level: held)
+                    let liftStart = max(bMelAt + 0.01, lift - 0.25)
                     let liftEnd = min(Double(bars), lift + 0.25)
                     automate(.b, .other, .volume, [(liftStart, held, .sCurve), (max(liftStart + 0.05, liftEnd), 1, .linear)])
                     let midCut = 0.5 - min(under, 3) / 80
-                    automate(.b, .other, .mid, [(q, midCut, .linear), (liftStart, midCut, .sCurve), (max(liftStart + 0.05, liftEnd), 0.5, .linear)])
+                    automate(.b, .other, .mid, [(bMelAt, midCut, .linear), (liftStart, midCut, .sCurve), (max(liftStart + 0.05, liftEnd), 0.5, .linear)])
                 } else {
-                    bringIn(.other, at: q, filter: bMelFilter, open: bMelOpen)
+                    bringIn(.other, at: bMelAt, filter: bMelFilter, open: bMelOpen)
                     // Reverse mashup: if A's voice carries on past the swap over
                     // B's new beat, carve a gentle mid pocket in B's melody so
                     // A's singer stays crystal clear until exiting.
@@ -1277,6 +1288,10 @@ struct TransitionBuilder {
                 let holdFade: Double = bars >= 16 ? 2 : 1
                 if holdMelody, sw - holdFade > dissolve {
                     dissolveMelody(from: sw - holdFade, over: holdFade)
+                } else if Self.aTail, Double(bars) - dissolve > 2 {
+                    // (passable-render --a-tail) A's melody fades out over the
+                    // rest of the blend instead of two bars
+                    dissolveMelody(from: dissolve, over: Double(bars) - dissolve)
                 } else {
                     dissolveMelody(from: dissolve)
                 }
@@ -1284,7 +1299,7 @@ struct TransitionBuilder {
             if drumsLayer && drumsLinger && sw < n && !dropMoment {
                 // A's tops thin out and hand over smoothly from where the
                 // build-up left the filter (~614 Hz) up to ~2.2 kHz.
-                let fadeFrom = sw <= q ? max(sw, 2 * q) : 3 * q
+                let fadeFrom = Self.aTail ? sw : sw <= q ? max(sw, 2 * q) : 3 * q
                 automate(.a, .drums, .filter, [(fadeFrom, sw >= 2 ? 0.78 : 0.5, .sCurve), (4 * q, 0.88, .linear)])
                 automate(.a, .drums, .volume, [(fadeFrom, 1, .sCurve), (4 * q, 0, .linear)])
             } else {

@@ -87,9 +87,21 @@ def semitone_matrix():
 SEMI, CENTERS = semitone_matrix()
 
 
+def cache_key(path):
+    """A file's name without extension; a render (set.wav) is named by its
+    folder, since every render has the same file name."""
+    key = os.path.basename(path).rsplit(".", 1)[0]
+    if key == "set":
+        # every render is set.wav, and a variant's folders repeat the set's
+        # name: name it by the two folders above it
+        d = os.path.dirname(os.path.abspath(path))
+        key = os.path.basename(os.path.dirname(d)) + "-" + os.path.basename(d) + "-set"
+    return key
+
+
 def song_prints(path, cache_dir):
     """Fingerprints only (cheap): enough to find where a song plays."""
-    key = os.path.basename(path).rsplit(".", 1)[0]
+    key = cache_key(path)
     cp = os.path.join(cache_dir, key + ".fp.npz")
     if os.path.exists(cp):
         z = np.load(cp)
@@ -105,7 +117,7 @@ def song_prints(path, cache_dir):
 def features(path, cache_dir):
     """Fingerprints, beats, downbeats and frame-level semitone power."""
     import librosa
-    key = os.path.basename(path).rsplit(".", 1)[0]
+    key = cache_key(path)
     cp = os.path.join(cache_dir, key + ".v5.npz")
     if os.path.exists(cp):
         z = np.load(cp)
@@ -122,6 +134,39 @@ def features(path, cache_dir):
         np.savez(cp, **f)
     f.update(song_prints(path, cache_dir))
     return f
+
+
+def stem_power(work, song_path, cache_dir):
+    """Frame-level semitone power of a song's voice and of the rest, from
+    the stems Passable separated (WORK_DIR/pcache), or None."""
+    import glob
+    import librosa
+    vid = os.path.basename(song_path).rsplit(".", 1)[0]
+    cp = os.path.join(cache_dir, vid + ".stems.npz")
+    if os.path.exists(cp):
+        z = np.load(cp)
+        return {"voc": z["voc"].astype(np.float32), "inst": z["inst"].astype(np.float32)}
+    folder = None
+    for src in glob.glob(os.path.join(work, "pcache", "*", "source.txt")):
+        if os.path.basename(open(src).read().strip()).rsplit(".", 1)[0] == vid:
+            folder = os.path.dirname(src)
+    if folder is None or not os.path.exists(os.path.join(folder, "vocals.L.f32")):
+        return None
+
+    def mono(stem):
+        x = np.fromfile(os.path.join(folder, stem + ".L.f32"), np.float32)
+        x = x + np.fromfile(os.path.join(folder, stem + ".R.f32"), np.float32)[:len(x)]
+        x = x[: len(x) // 2 * 2].reshape(-1, 2).mean(1) * 0.5      # 44.1 -> 22.05 kHz
+        return x
+    voc = mono("vocals")
+    inst = mono("drums") + mono("bass") + mono("other")
+    n = min(len(voc), len(inst))
+    pv = SEMI @ (np.abs(librosa.stft(voc[:n], n_fft=N_FFT, hop_length=HOP)) ** 2)
+    pi = SEMI @ (np.abs(librosa.stft(inst[:n], n_fft=N_FFT, hop_length=HOP)) ** 2)
+    top = max(pv.max(), pi.max()) + 1e-20
+    out = {"voc": (pv.T / top).astype(np.float16), "inst": (pi.T / top).astype(np.float16)}
+    np.savez(cp, **out)
+    return {k: v.astype(np.float32) for k, v in out.items()}
 
 
 def prints_of(f):
@@ -232,7 +277,9 @@ def measure(work, name, mix_path, tracks, song_paths):
     # time-frequency patterns tell them apart where beat averages can't
     bands = {"low": CENTERS < LOW_HZ, "mid": (CENTERS >= LOW_HZ) & (CENTERS < HIGH_HZ), "high": CENTERS >= HIGH_HZ,
              "all": np.ones(len(CENTERS), bool)}
-    gains = {k: {b: np.full(nmix, np.nan) for b in bands} for k in maps}
+    stems = {k: s for k in maps if (s := stem_power(work, song_paths[k], cache)) is not None}
+    gains = {k: {b: np.full(nmix, np.nan) for b in list(bands) + (["voc", "inst"] if k in stems else [])}
+             for k in maps}
     resid = np.full(nmix, np.nan)
     fps = SR / HOP
     mf = mix["fpow"].astype(np.float32)
@@ -269,6 +316,27 @@ def measure(work, name, mix_path, tracks, song_paths):
         g_all = nnls(X, y)
         w = 1.0 / (y + 1e-3 * y.max() + 1e-20)
         resid[i] = float(np.sum(w * (X @ g_all - y) ** 2) / np.sum(w * y ** 2))
+        # songs whose stems are known: their voice and the rest as two parts,
+        # so a voice kept up while the music is EQ'd away (stem mixing) or
+        # muted while the music plays is measured as such
+        if any(k in stems for k in present):
+            cols2, owner = [], []
+            for k, c in zip(present, cols):
+                if k in stems:
+                    r = min(runs_of[k], key=lambda r: 0 if r["start"] <= mbeats[i] <= r["end"]
+                            else min(abs(mbeats[i] - r["start"]), abs(mbeats[i] - r["end"])))
+                    idx = np.clip(np.round((tmix - r["offset"]) / r["ratio"] * fps).astype(int), 0,
+                                  len(stems[k]["voc"]) - 1)
+                    for part in ("voc", "inst"):
+                        cols2.append(stems[k][part][idx].ravel())
+                        owner.append((k, part))
+                else:
+                    cols2.append(c.ravel())
+                    owner.append((k, None))
+            g2 = nnls(np.stack(cols2, 1), y)
+            for (k, part), gi in zip(owner, g2):
+                if part:
+                    gains[k][part][i] = np.sqrt(max(gi, 0))
     for k in maps:
         others = np.zeros(nmix, bool)
         for o in maps:
@@ -277,6 +345,23 @@ def measure(work, name, mix_path, tracks, song_paths):
         solo = maps[k][1] & ~others
         ref = {b: float(np.nanmedian(g[solo])) if solo.sum() >= 8 else float(np.nanmedian(g[maps[k][1]]))
                for b, g in gains[k].items()}
+        if k in stems:
+            # a voice's gain means something only where it sings: its
+            # reference is the solo beats where its stem is within 20 dB of
+            # its loud singing (elsewhere the fit has nothing to weigh)
+            vp = stems[k]["voc"].sum(1)
+            pos_k = maps[k][0]
+            fb = SR / HOP
+            sb = songs[k]["beats"]
+            vlev = np.full(nmix, -200.0)
+            for i in np.flatnonzero(~np.isnan(pos_k)):
+                t = np.interp(pos_k[i], np.arange(len(sb)), sb)
+                vlev[i] = 10 * np.log10(vp[min(int(t * fb), len(vp) - 1)] + 1e-20)
+            loud = vlev > np.percentile(vlev[vlev > -200], 90) - 20 if (vlev > -200).any() else vlev > 0
+            sel = solo & loud if (solo & loud).sum() >= 8 else maps[k][1] & loud
+            if sel.sum() >= 4:
+                ref["voc"] = float(np.nanmedian(gains[k]["voc"][sel]))
+                ref["inst"] = float(np.nanmedian(gains[k]["inst"][solo])) if solo.sum() >= 8 else ref["inst"]
         pos, core, shift = maps[k]
         out_songs[k].update({
             "index": k, "title": tracks[k]["title"], "song": tracks[k].get("song"), "solo_beats": int(solo.sum()),

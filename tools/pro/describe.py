@@ -21,8 +21,12 @@ transition (beats are the recording's own beats):
   tempo_ratio    recording tempo / B's own tempo at B's entry
   shift_thirds   pitch moved (thirds of a semitone): 0 with key lock
   jumps          cue jumps inside B (more than one diagonal)
-  fit            median fit residual over the transition (lower is surer)
+  fit            median fit residual over the transition
+  fit_solo       median fit residual where the songs play alone just around
+                 it: the recording's quality (lower is surer)
   vocal_clash_beats  beats both singers are heard (vocal stems known)
+  a_voice_after_swap beats A's voice stays heard after B's bass takes over
+  b_sings_at_swap    B heard singing within 2 beats of the bass swap
   vocal_hole_beats   longest run of beats nobody is heard singing while a
                  song that's in would be singing
   heard_overlap_s  A's last fingerprint-heard moment minus B's first (an
@@ -157,8 +161,12 @@ def describe(path):
         if va is not None and vb is not None:
             A["_vocal"], B["_vocal"] = va, vb
             n = len(beats) - 1
-            wa, ha_ = singing(A, A["gain_db"]["mid"], np.array(A["song_beats"]), A["song_beat"], n)
-            wb, hb_ = singing(B, B["gain_db"]["mid"], np.array(B["song_beats"]), B["song_beat"], n)
+            # the voice's own gain where its stems were fitted as a part
+            wa, ha_ = singing(A, A["gain_db"].get("voc", A["gain_db"]["mid"]), np.array(A["song_beats"]),
+                              A["song_beat"], n)
+            wb, hb_ = singing(B, B["gain_db"].get("voc", B["gain_db"]["mid"]), np.array(B["song_beats"]),
+                              B["song_beat"], n)
+            r["vocal_by_stem"] = "voc" in A["gain_db"] and "voc" in B["gain_db"]
             w0, w1 = max(0, b_in - 8), min(n, a_out + 9)
             r["vocal_clash_beats"] = int(np.sum(ha_[w0:w1] & hb_[w0:w1]))
             # nobody heard singing while A (still in) or B (already in) would be
@@ -170,6 +178,16 @@ def describe(path):
                 run = run + 1 if x else 0
                 best = max(best, run)
             r["vocal_hole_beats"] = int(best)
+            # around the bass swap: does A's voice carry on over B's low end
+            # until B sings, and is B singing yet?
+            sw = r.get("low_swap_beat")
+            if sw is not None and 0 <= sw < n:
+                k = 0
+                while sw + k < n and ha_[sw + k]:
+                    k += 1
+                r["a_voice_after_swap"] = int(k)
+                r["a_would_after_swap"] = bool(wa[sw:min(n, sw + 8)].any())
+                r["b_sings_at_swap"] = bool(hb_[max(0, sw - 2):sw + 3].any())
         # the same handover by the fingerprints alone: B's first heard moment
         # after A's main run began, A's last heard before B's main run ended
         ha = [t for run in A.get("segments", []) for t in run.get("heard", [])]
@@ -182,6 +200,13 @@ def describe(path):
             if hb_after and ha_before:
                 r["heard_overlap_s"] = float(max(ha_before) - min(hb_after))
         r["fit"] = float(np.nanmedian(resid[span])) if len(span) else None
+        # how well the recording itself is explained where each song plays
+        # alone around the transition: recording quality, not mixing style
+        # (a stem swap fits badly in its middle by nature)
+        around = np.r_[max(0, b_in - 24):max(0, b_in - 2), a_out + 3:min(len(resid), a_out + 25)]
+        vals = resid[around] if len(around) else np.array([])
+        vals = vals[np.isfinite(vals)]
+        r["fit_solo"] = float(np.median(vals)) if len(vals) >= 6 else None
         rows.append(r)
     # how long each B plays: its entry to the next transition's A exit
     for r, nxt in zip(rows, rows[1:]):

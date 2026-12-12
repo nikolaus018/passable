@@ -38,6 +38,7 @@ DESCRIPTORS = [
     ("tempo_ratio", "tempo change at B's entry (ratio)"),
     ("vocal_clash_beats", "beats two singers are heard at once"),
     ("vocal_hole_beats", "longest beats nobody's heard singing though a song would"),
+    ("a_voice_after_swap", "beats A's voice carries on over B's bass"),
     ("shift_thirds", "pitch moved (thirds of a semitone)"),
 ]
 
@@ -66,7 +67,7 @@ def split_baseline(rows, key, n=200, seed=0):
 
 
 def main():
-    pro = [r for r in load(sys.argv[1]) if (r.get("fit") or 1) < 0.5]
+    pro = [r for r in load(sys.argv[1]) if (r.get("fit_solo") if r.get("fit_solo") is not None else 1) < 0.5]
     pas = load(sys.argv[2])
     print(f"DJs: {len(pro)} transitions in {len({r['set'] for r in pro})} sets; "
           f"Passable: {len(pas)} transitions in {len({r['set'] for r in pas})} sets\n")

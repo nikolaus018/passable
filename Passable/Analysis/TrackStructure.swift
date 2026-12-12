@@ -1539,6 +1539,12 @@ enum AutoPlacement {
 
     /// How much a poor vocal cut counts against a spot, against the rest
     /// of what's weighed (passable-render --cut-scale, to measure).
+    /// Where a Stem Swap's low swap is first looked for, as a share of the
+    /// blend (passable-render --swap-from, for measuring against DJs).
+    nonisolated(unsafe) static var swapFrom: Double = 0.5
+    /// What cueing B further in costs, per share of B skipped
+    /// (passable-render --cue-weight, for measuring against DJs).
+    nonisolated(unsafe) static var cueWeight: Float = 0.4
     nonisolated(unsafe) static var cutScale: Float = 1.0
     /// How much a blend's level holes and its clutter (three or more
     /// melodies and voices at once) count against a spot (passable-render
@@ -1871,7 +1877,12 @@ enum AutoPlacement {
             let until = max(split + 1, Int(TransitionBuilder.melodyDissolve(preset, bars: n, switchAt: sw)) + 2)
             return (split..<split, split..<until)
         }
-        let q = n / 4, until = max(q + 1, Int(TransitionBuilder.melodyDissolve(preset, bars: n, switchAt: sw)) + 2)
+        // (B's melody comes in with the swap and A's fades to the end in
+        // the DJ-shaped variants: see TransitionBuilder.bMelodyWithSwap/aTail)
+        let q = TransitionBuilder.bMelodyWithSwap && preset == .stemSwap ? min(n / 4, Int(sw)) : n / 4
+        let dissolveEnd = TransitionBuilder.aTail && preset == .stemSwap ? n
+            : Int(TransitionBuilder.melodyDissolve(preset, bars: n, switchAt: sw)) + 2
+        let until = max(q + 1, dissolveEnd)
         let split = min(max(q, Int(sw)), until)
         return (q..<split, split..<until)
     }
@@ -2156,7 +2167,7 @@ enum AutoPlacement {
             // A Drop Swap flips everything half-way, low end included; a
             // Long Blend trades the lows half-way.
             if preset != .stemSwap { return Int(TransitionBuilder.switchBar(preset, bars: n, lowSwap: nil)) }
-            let ready = stride(from: n / 2, to: n, by: step).first { k in
+            let ready = stride(from: max(1, Int((Double(n) * AutoPlacement.swapFrom).rounded())), to: n, by: step).first { k in
                 let r = (c + k)..<(c + k + 4)
                 return hasLow(sb, lowGoingB, bars: r, threshold: 0.5) && sb.meanActivity(.drums, bars: r) > 0.5
             } ?? n
@@ -2325,7 +2336,7 @@ enum AutoPlacement {
                     score -= 0.15 * max(0, postB - opening - 3)
                 }
                 score += 0.4 * bound(boundB, c) + 0.8 * bound(boundB, c + span)
-                score -= 0.4 * Float(c) / Float(max(1, barsB))
+                score -= AutoPlacement.cueWeight * Float(c) / Float(max(1, barsB))
                 let sw = lowSwap(sa, lowGoingA: lowGoingA, entry: e, cue: c)
                 let clashHere = notesClash(sa, e: e, c: c, sw: sw)
                 // Bar-by-bar chord alignment: among phrase spots that don't

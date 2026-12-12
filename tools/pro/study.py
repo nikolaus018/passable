@@ -37,7 +37,8 @@ def djs(work):
     while True:
         todo = [os.path.basename(p)[:-5] for p in sorted(glob.glob(os.path.join(work, "sets", "*.json"))
                                                          , key=os.path.getmtime)
-                if not os.path.exists(os.path.join(work, "aligned", os.path.basename(p)))]
+                if not os.path.exists(os.path.join(work, "aligned", os.path.basename(p)))
+                and not os.path.exists(os.path.join(work, "aligned", os.path.basename(p)[:-5] + ".claimed"))]
         if not todo:
             if not fetch_running():
                 log(work, "djs: all sets aligned")
@@ -45,10 +46,18 @@ def djs(work):
             time.sleep(60)
             continue
         sid = todo[0]
+        # claim it, so a second worker takes the next one
+        os.makedirs(os.path.join(work, "aligned"), exist_ok=True)
+        claim = os.path.join(work, "aligned", sid + ".claimed")
+        try:
+            os.close(os.open(claim, os.O_CREAT | os.O_EXCL))
+        except FileExistsError:
+            continue
         t0 = time.time()
         r = subprocess.run([PY, os.path.join(HERE, "align.py"), work, sid], capture_output=True, text=True)
         log(work, f"djs: {sid} {r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr.strip()[-300:]} "
                   f"({time.time() - t0:.0f} s)")
+        os.remove(claim)
         if r.returncode != 0:     # don't retry a set that fails forever
             os.makedirs(os.path.join(work, "aligned"), exist_ok=True)
             json.dump({"failed": r.stderr[-2000:]}, open(os.path.join(work, "aligned", sid + ".json"), "w"))
@@ -97,6 +106,14 @@ def report(work):
             subprocess.run([PY, os.path.join(HERE, "describe.py"), *files], stdout=f, check=True)
     subprocess.run([PY, os.path.join(HERE, "compare.py"), os.path.join(work, "rows-djs.jsonl"),
                     os.path.join(work, "rows-passable.jsonl")])
+    # the listener-free critic: MERT embeddings of every usable transition,
+    # then a held-out DJ-vs-Passable test
+    todo = [p for p in pro + pas
+            if not os.path.exists(os.path.join(work, "critic", os.path.basename(p)))]
+    if todo:
+        subprocess.run(["nice", "-n", "10", PY, os.path.join(HERE, "critic.py"), "embed", work, *todo],
+                       stderr=subprocess.DEVNULL)
+    subprocess.run([PY, os.path.join(HERE, "critic.py"), "test", work])
 
 
 def main():

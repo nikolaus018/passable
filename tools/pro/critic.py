@@ -40,7 +40,13 @@ def mert():
         torch.set_num_threads(4)
         m = AutoModel.from_pretrained("m-a-p/MERT-v1-95M", trust_remote_code=True).eval()
         p = Wav2Vec2FeatureExtractor.from_pretrained("m-a-p/MERT-v1-95M", trust_remote_code=True)
-        _model = (m, p)
+        # every transformer layer's output (this transformers version drops
+        # output_hidden_states for MERT's own code): MERT's features are the
+        # layers averaged
+        layers = []
+        for layer in m.encoder.layers:
+            layer.register_forward_hook(lambda mod, inp, out: layers.append(out[0] if isinstance(out, tuple) else out))
+        _model = (m, p, layers)
     return _model
 
 
@@ -52,12 +58,13 @@ def clip(path, start, dur):
 
 def embed(y):
     import torch
-    m, p = mert()
+    m, p, layers = mert()
     y = y / (np.sqrt(np.mean(y ** 2)) + 1e-6) * 0.1      # level doesn't count
+    layers.clear()
     with torch.no_grad():
         x = p(y, sampling_rate=SR, return_tensors="pt")
-        h = m(**x, output_hidden_states=True).hidden_states
-    return torch.stack(h).mean(0).mean(1).squeeze(0).numpy()
+        m(x["input_values"])
+    return torch.stack(layers).mean(0).mean(1).squeeze(0).numpy()
 
 
 def embed_set(work, aligned_path):
@@ -65,7 +72,7 @@ def embed_set(work, aligned_path):
     beats = np.array(al["mix_beats"])
     out = []
     for r in describe(aligned_path):
-        if (r.get("fit") or 1) > 0.5:
+        if (r.get("fit_solo") if r.get("fit_solo") is not None else 1) > 0.5:
             continue
         b_in, a_out = beats[r["b_in_beat"]], beats[min(r["a_out_beat"] + 1, len(beats) - 1)]
         mid = 0.5 * (b_in + a_out)
