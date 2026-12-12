@@ -20,7 +20,7 @@ while !args.isEmpty {
     case "--out": outDir = URL(fileURLWithPath: args.removeFirst())
     case "--whole": whole = true
     case "--fidelity", "--exact", "--stretch", "--moves", "--seams", "--report", "--steps", "-v", "--levels", "--renditions", "--stretch-time", "--upgrade-vox", "--upgrade-bass", "--aac-peaks", "--limiter", "--tempos", "--order-only", "--scores", "--measures", "--twins", "--prune-dry", "--prune-now", "--dry", "--as-listed", "--energy", "--club", "--vocals", "--grids", "--shifts", "--word-times", "--breaths", "--clicks", "--parts", "--no-shallow", "--no-shallow-quiet", "--hooks", "--hook-first", "--lock-log", "--pair-points", "--write-measured": break
-    case "--dump-vocals", "--models", "--vocal-step", "--breaths-at", "--phone-mix", "--title", "--bitrate", "--dump-costs": _ = args.removeFirst()
+    case "--dump-vocals", "--models", "--vocal-step", "--breaths-at", "--phone-mix", "--title", "--bitrate", "--dump-costs", "--timeline": _ = args.removeFirst()
     case "--order": ordered = true
     case "--detail", "--cut-back", "--shakes", "--cut-cost", "--clash-cost", "--arc", "--kick", "--rot", "--exit-back", "--alone-wait", "--under-cap", "--cut-scale", "--hole-scale", "--busy-scale", "--switch-lead", "--drop-penalty", "--opener-weight", "--warm-up", "--relearn", "--clear-margin", "--learn-from", "--measured", "--measured-weight": _ = args.removeFirst()
     case "--list":
@@ -1785,6 +1785,39 @@ if let k = CommandLine.arguments.firstIndex(of: "--phone-mix") {
     try PassableMix.write(manifest, audio: audio, to: destination)
     print("wrote \(destination.path): \(manifest.songs.count) songs, \(Int(mix.length / 60)) min")
     exit(0)
+}
+// --timeline FILE: where every song and transition sits in the set (master
+// seconds), the known answer for tools/pro/align.py run on set.wav, and
+// Passable's side when its transitions are compared with a DJ's.
+if let k = CommandLine.arguments.firstIndex(of: "--timeline") {
+    func r3(_ x: Double) -> Double { (x * 1000).rounded() / 1000 }
+    let songsOut: [[String: Any]] = mix.tracks.map { t in
+        let length = t.loaded.analysis.duration
+        let samples = stride(from: 0.0, through: length, by: 0.5).map { [r3($0), r3(t.master($0))] }
+        // each stem's volume and filter automation at those moments (what
+        // the mixer is told: 0 = shut, filter 0.5 = open)
+        var lanes: [String: [String: [Double]]] = [:]
+        for stem in StemKind.laneOrder {
+            let env = t.envelopes[stem] ?? Lane(side: .a, stem: stem).envelopes
+            func at(_ p: LaneParameter) -> [Double] {
+                samples.map { r3(env.indices.contains(p.rawValue) ? env[p.rawValue].value(at: $0[1], default: p.defaultValue) : p.defaultValue) }
+            }
+            lanes["\(stem)"] = ["volume": at(.volume), "filter": at(.filter)]
+        }
+        return ["path": t.url.path, "title": SongTitle.of(t.url), "duration": length,
+                "skip": t.skip.map { [$0.from, $0.to] } as Any, "song_to_master": samples, "lanes": lanes]
+    }
+    let transitionsOut: [[String: Any]] = mix.transitions.map { t in
+        ["from": t.from, "to": t.to, "preset": t.edit.preset.displayName, "bars": t.edit.bars,
+         "start": t.start, "end": t.end, "begins": t.begins, "settled": t.settled, "bar_seconds": t.barSeconds,
+         "vocal_out": t.vocalOut as Any, "vocal_in": t.vocalIn as Any, "drop_at": t.dropAt as Any,
+         "loop_bars": t.loopBars, "rate": t.plan.rate, "melodies_clash": t.melodiesClash,
+         "entry_bar": t.edit.entryBar, "cue_bar": t.edit.cueBar]
+    }
+    let json = try JSONSerialization.data(withJSONObject: ["length": mix.length, "songs": songsOut, "transitions": transitionsOut],
+                                          options: [.sortedKeys])
+    try json.write(to: URL(fileURLWithPath: CommandLine.arguments[k + 1]))
+    print("wrote \(CommandLine.arguments[k + 1])")
 }
 if whole {
     let url = outDir.appendingPathComponent("set.wav")
