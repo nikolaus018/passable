@@ -170,21 +170,26 @@ final class StructureAnalyzer: @unchecked Sendable {
               let fnArr = out.featureValue(for: "function")?.multiArrayValue else {
             throw PassableError.message("Structure model returned incomplete outputs.")
         }
+        // Read by index, not by a memory offset: Core ML may pad the rows of
+        // its output (a [1, 10, 42000] array laid out with a row stride of
+        // 42016), and the linear subscript is checked against the unpadded
+        // element count, so a long song's last frames threw out of range.
         var section = [Float](repeating: 0, count: runFrames)
-        let secStride = secArr.strides.last?.intValue ?? 1
-        for t in 0..<runFrames {
-            section[t] = secArr[t * secStride].floatValue
+        let secFrames = min(runFrames, secArr.shape.last?.intValue ?? runFrames)
+        let secLead = [NSNumber](repeating: 0, count: max(0, secArr.shape.count - 1))
+        for t in 0..<secFrames {
+            section[t] = secArr[secLead + [NSNumber(value: t)]].floatValue
         }
         // function shape: [1, 10, T]
         var function = [Float](repeating: 0, count: numLabels * runFrames)
-        let fnStrides = fnArr.strides.map(\.intValue)
-        let cStride = fnStrides.count >= 2 ? fnStrides[fnStrides.count - 2] : targetFrames
-        let tStride = fnStrides.last ?? 1
-        for c in 0..<numLabels {
+        let fnShape = fnArr.shape.map(\.intValue)
+        let fnFrames = min(runFrames, fnShape.last ?? runFrames)
+        let fnLead = [NSNumber](repeating: 0, count: max(0, fnShape.count - 2))
+        for c in 0..<min(numLabels, fnShape.count >= 2 ? fnShape[fnShape.count - 2] : numLabels) {
             let row = c * runFrames
-            let base = c * cStride
-            for t in 0..<runFrames {
-                function[row + t] = fnArr[base + t * tStride].floatValue
+            let channel = fnLead + [NSNumber(value: c)]
+            for t in 0..<fnFrames {
+                function[row + t] = fnArr[channel + [NSNumber(value: t)]].floatValue
             }
         }
         return (section, function)
