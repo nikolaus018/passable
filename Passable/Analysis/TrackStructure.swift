@@ -1891,7 +1891,8 @@ enum AutoPlacement {
             : TransitionBuilder.bMelodyWithSwap ? min(n / 4, Int(sw))
             : min(n / 4, max(1, Int(Double(n) * TransitionBuilder.bMelodyShare)))
         let dissolveEnd = TransitionBuilder.aTail && preset == .stemSwap ? n
-            : Int(TransitionBuilder.melodyDissolve(preset, bars: n, switchAt: sw)) + 2
+            : Int(TransitionBuilder.melodyDissolve(preset, bars: n, switchAt: sw))
+                + (preset == .stemSwap ? Int(TransitionBuilder.aDissolveBars.rounded(.up)) : 2)
         let until = max(q + 1, dissolveEnd)
         let split = min(max(q, Int(sw)), until)
         return (q..<split, split..<until)

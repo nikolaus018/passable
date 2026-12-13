@@ -71,6 +71,9 @@ struct TransitionBuilder {
     /// Where B's melody comes in, as a share of the blend (at most a
     /// quarter, never before bar 1; passable-render --b-melody SHARE).
     nonisolated(unsafe) static var bMelodyShare = 0.25
+    /// Bars A's melody takes to dissolve in a Stem Swap
+    /// (passable-render --a-dissolve BARS).
+    nonisolated(unsafe) static var aDissolveBars = 2.0
 
     /// Master-timeline seconds where B enters (bar 0 of the transition).
     let start: Double
@@ -1307,7 +1310,7 @@ struct TransitionBuilder {
                     // rest of the blend instead of two bars
                     dissolveMelody(from: dissolve, over: Double(bars) - dissolve)
                 } else {
-                    dissolveMelody(from: dissolve)
+                    dissolveMelody(from: dissolve, over: Self.aDissolveBars)
                 }
             }
             if drumsLayer && drumsLinger && sw < n && !dropMoment {
