@@ -45,3 +45,20 @@ soundfile torch beat_this transformers nnAudio scikit-learn):
   built to avoid; the staged entry stays. Flags left in, default off.
 - The MERT critic can't tell Passable's handovers from the DJs' on held-out
   sets (AUC 0.38).
+
+## Overnight 2026-12-13 (score.py --fixed: the user's 113-song set and three 15-song sets, 536.1 before)
+
+| Variant (passable-render flags) | Total | Verdict |
+|---|---|---|
+| `--voice-overlap 1` (A finishes its sentence over B's first beat) | 527.6 | noise: placements reshuffled |
+| `--a-tail` alone (A's melody and drums fade to the end) | 687 | worse everywhere |
+| early swap + B's melody on it + `--carry-any-groove` | 498 on the 113 alone | worse (vocals) |
+| `--b-open 2` | 545.9 | worse |
+| `--b-open 1` | 523.4 | better, no set worse |
+| **`--b-open 0.5` (adopted)** | **519.1** | better, no set worse; 86-song set 297.2 -> 283.2 |
+| `--b-open 0.25` | worse on the 113, a switch ticks | |
+| `--b-melody 0.125` (B's melody at an eighth) | 533.8 | mixed |
+| `--a-dissolve 3` | 529.7 | mixed |
+
+`order_stats.py`: DJs step 3.4 % in tempo between songs (90 % under 10 %), Passable's Auto-Order 4.0 %; 55 % of DJs' steps cross 3+ Camelot keys, Passable's 31 %.
+Robustness: 48 unusual songs (90 s to 8 min, random genres) loaded, planned and rendered without a failure.

@@ -167,6 +167,16 @@ Where the time goes: with `PASSABLE_TIMING=1`, the app and the tool print each s
 
 With `TEST_RUNNER_PASSABLE_SET_FIXED=1`, SetLab plays the songs in the order listed, so two runs measure the same pairs (ordered automatically, a small change reshuffles the whole set). `PassableTests/LyricsProbe` (`TEST_RUNNER_PASSABLE_LYRICS`) prints what was heard of each song's words and what they make of its phrase edges. `PassableTests/LiveLab` (`TEST_RUNNER_PASSABLE_LIVE`) checks that a set built from the last one is the set built from scratch, sample for sample.
 
+## Measured against real DJs
+
+`tools/pro` measures how DJs actually mix, without anyone listening: it finds every song of a recorded open-format DJ set (hip-hop, R&B, pop, Afrobeats, dancehall) inside the recording with tempo- and pitch-robust fingerprints, and fits each song's bass, mids, highs and voice beat by beat: the DJ's faders and EQ. Passable then mixes the same songs in the same order and is measured the same way (checked against Passable's own timeline: song entries and exits found without bias). Over 22 sets and 454 DJ transitions:
+
+- **Like the DJs:** how long blends last, how long each song plays (about 1:50), where a song is left, vocal holes, and tempo steps between songs (3.4 % for DJs, 4.0 % for Passable). Passable is more careful with keys than open-format DJs are (31 % of its steps cross three or more Camelot keys, against 55 %).
+- **Unlike them:** DJs hand the next song the bass within about two beats and have it at full level in about eight; Passable brings it in part by part, its bass and voice on the swap. Moving the swap earlier made every test set worse (406 → 502 on a 113-song set), mostly in vocal handovers: the DJs' fast entry rides on two singers overlapping for 8–20 beats, which Passable is built to avoid. What did hold: B's hats and melody now open over half a bar instead of a quarter and an eighth of the blend, so B's first sound lands on its own downbeat as a DJ's does, with fewer thin blends, dips and loud blends (536 → 519 on the four test sets, 297 → 283 on an 86-song set it wasn't tuned on).
+- **To a listener-free critic** (MERT music embeddings of each handover, against its own two songs), Passable's handovers and the DJs' can't be told apart on held-out sets.
+
+`tools/pro/README.md` has the pipeline and every variant measured (`passable-render --swap-from`, `--b-with-swap`, `--a-tail`, `--cue-weight`, `--voice-overlap`, `--carry-any-groove`, `--b-melody`, `--a-dissolve`, `--b-open`, `--b-staged`).
+
 ## Layout
 
 | Folder | Contents |
