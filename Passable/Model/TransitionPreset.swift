@@ -74,6 +74,9 @@ struct TransitionBuilder {
     /// Bars A's melody takes to dissolve in a Stem Swap
     /// (passable-render --a-dissolve BARS).
     nonisolated(unsafe) static var aDissolveBars = 2.0
+    /// A's drums (low end gone) fade from the swap to the blend's end, its
+    /// melody as usual (passable-render --a-drums-tail).
+    nonisolated(unsafe) static var aDrumsTail = false
 
     /// Master-timeline seconds where B enters (bar 0 of the transition).
     let start: Double
@@ -1316,7 +1319,7 @@ struct TransitionBuilder {
             if drumsLayer && drumsLinger && sw < n && !dropMoment {
                 // A's tops thin out and hand over smoothly from where the
                 // build-up left the filter (~614 Hz) up to ~2.2 kHz.
-                let fadeFrom = Self.aTail ? sw : sw <= q ? max(sw, 2 * q) : 3 * q
+                let fadeFrom = Self.aTail || Self.aDrumsTail ? sw : sw <= q ? max(sw, 2 * q) : 3 * q
                 automate(.a, .drums, .filter, [(fadeFrom, sw >= 2 ? 0.78 : 0.5, .sCurve), (4 * q, 0.88, .linear)])
                 automate(.a, .drums, .volume, [(fadeFrom, 1, .sCurve), (4 * q, 0, .linear)])
             } else {

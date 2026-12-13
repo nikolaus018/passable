@@ -59,6 +59,7 @@ soundfile torch beat_this transformers nnAudio scikit-learn):
 | `--b-open 0.25` | worse on the 113, a switch ticks | |
 | `--b-melody 0.125` (B's melody at an eighth) | 533.8 | mixed |
 | `--a-dissolve 3` | 529.7 | mixed |
+| `--a-drums-tail` (A's tops fade from the swap to the end) | 536.2 | worse |
 
 `order_stats.py`: DJs step 3.4 % in tempo between songs (90 % under 10 %), Passable's Auto-Order 4.0 %; 55 % of DJs' steps cross 3+ Camelot keys, Passable's 31 %.
 Robustness: 48 unusual songs (90 s to 8 min, random genres) loaded, planned and rendered without a failure.
