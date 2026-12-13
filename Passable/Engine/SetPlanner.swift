@@ -582,7 +582,7 @@ enum PairCosts {
     /// Bumped whenever planning or pricing changes; the cut price is part
     /// of it (0.1.5 raised it from 3 to 15 under the same version, and
     /// Auto-Order went on reading prices made at 3).
-    static let planner = "45"
+    static let planner = "46"
     static var version: String {
         "\(planner)-cut\(MixMath.cutCost)" + "-clash\(MixMath.clashCost)" + (TrackStructure.hookAtFirstBar ? "-hook0" : "")
     }
@@ -3810,7 +3810,7 @@ enum SetBuilder {
                 /// a beat it grooves with: a voice phrased against another
                 /// groove sounds off time.
                 func carries(until: Double) -> Bool {
-                    loop == 0 && !keysClash && (align.grooves || hats) && until > sw
+                    loop == 0 && !keysClash && (align.grooves || hats || AutoPlacement.carryWithoutGroove) && until > sw
                         && Harmony.fits([vocalsA], aOffset: aOffset,
                                         [matched.stems[.other], matched.stems[.bass]].compactMap { $0 },
                                         bOffset: offset + nudge, from: start + sw * bar, to: start + min(until, n) * bar)

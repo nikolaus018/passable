@@ -57,6 +57,14 @@ struct TransitionBuilder {
     nonisolated(unsafe) static var aTail = false
     /// B's melody comes in with the low swap (passable-render --b-with-swap).
     nonisolated(unsafe) static var bMelodyWithSwap = false
+    /// B's tops and its melody open their filters over a bar each, rather
+    /// than over a quarter (tops) and an eighth (melody) of the blend; the
+    /// swap and the voices stay where they are. Measured against 22 real
+    /// DJ sets, B took 55 beats to reach full level where DJs take 8; this
+    /// brings it in sooner without moving the vocal handover, and scored
+    /// better or the same on all four test sets (536.1 -> 523.4).
+    /// (passable-render --b-staged: the old, slower opening.)
+    nonisolated(unsafe) static var bQuick = true
 
     /// Master-timeline seconds where B enters (bar 0 of the transition).
     let start: Double
@@ -1181,7 +1189,7 @@ struct TransitionBuilder {
                 // B's hats, snares and percussion in on the first downbeat
                 // (the low kill keeps its kick out), high-passed cleanly above
                 // the snare body (~1.5 kHz) so bar 0 enters silky without a pop.
-                bringIn(.drums, at: 0, filter: 0.83, open: min(q, sw))
+                bringIn(.drums, at: 0, filter: 0.83, open: Self.bQuick ? min(1, sw) : min(q, sw))
             } else if hats {
                 automate(.b, .drums, .volume, [(0, 0, .hold), (0.001, 1, .linear)])
                 automate(.b, .drums, .filter, [(0, Self.hatsFilter, .hold), (sw - 0.001, Self.hatsFilter, .hold), (sw, 0.5, .linear)])
@@ -1260,7 +1268,7 @@ struct TransitionBuilder {
                 // its kick and bass, opening over a bar, as a DJ's quick mix
                 // brings the whole song in)
                 let bMelAt = Self.bMelodyWithSwap && !carry ? min(q, sw) : q
-                let bMelOpen = Self.bMelodyWithSwap && !carry ? bMelAt + 1.0 : carry ? q + 1.0 : q + max(1, q / 2)
+                let bMelOpen = Self.bMelodyWithSwap && !carry ? bMelAt + 1.0 : carry || Self.bQuick ? q + 1.0 : q + max(1, q / 2)
                 if under > 0.25, lift > bMelAt + 0.01 {
                     // Under A's voice for as long as it sings (gentle volume +
                     // mid vocal pocket), then smoothly riding up to full over

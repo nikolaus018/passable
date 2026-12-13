@@ -1549,6 +1549,10 @@ enum AutoPlacement {
     /// sentence (passable-render --voice-overlap BEATS; DJs overlap two
     /// singers for a median 8 beats, Passable for none).
     nonisolated(unsafe) static var voiceOverlap: Double = 0
+    /// A's voice may sing on over B's beat where its notes fit B's chords
+    /// even if the two grooves weren't heard to lock (passable-render
+    /// --carry-any-groove; for an early swap, where DJs keep A singing).
+    nonisolated(unsafe) static var carryWithoutGroove = false
     nonisolated(unsafe) static var cutScale: Float = 1.0
     /// How much a blend's level holes and its clutter (three or more
     /// melodies and voices at once) count against a spot (passable-render

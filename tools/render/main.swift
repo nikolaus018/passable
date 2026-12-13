@@ -19,7 +19,7 @@ while !args.isEmpty {
     switch a {
     case "--out": outDir = URL(fileURLWithPath: args.removeFirst())
     case "--whole": whole = true
-    case "--fidelity", "--exact", "--stretch", "--moves", "--seams", "--report", "--steps", "-v", "--levels", "--renditions", "--stretch-time", "--upgrade-vox", "--upgrade-bass", "--aac-peaks", "--limiter", "--tempos", "--order-only", "--scores", "--measures", "--twins", "--prune-dry", "--prune-now", "--dry", "--as-listed", "--energy", "--club", "--vocals", "--grids", "--shifts", "--word-times", "--breaths", "--clicks", "--parts", "--no-shallow", "--no-shallow-quiet", "--hooks", "--hook-first", "--lock-log", "--pair-points", "--write-measured", "--a-tail", "--b-with-swap": break
+    case "--fidelity", "--exact", "--stretch", "--moves", "--seams", "--report", "--steps", "-v", "--levels", "--renditions", "--stretch-time", "--upgrade-vox", "--upgrade-bass", "--aac-peaks", "--limiter", "--tempos", "--order-only", "--scores", "--measures", "--twins", "--prune-dry", "--prune-now", "--dry", "--as-listed", "--energy", "--club", "--vocals", "--grids", "--shifts", "--word-times", "--breaths", "--clicks", "--parts", "--no-shallow", "--no-shallow-quiet", "--hooks", "--hook-first", "--lock-log", "--pair-points", "--write-measured", "--a-tail", "--b-with-swap", "--carry-any-groove", "--b-quick", "--b-staged": break
     case "--dump-vocals", "--models", "--vocal-step", "--breaths-at", "--phone-mix", "--title", "--bitrate", "--dump-costs", "--timeline": _ = args.removeFirst()
     case "--order": ordered = true
     case "--detail", "--cut-back", "--shakes", "--cut-cost", "--clash-cost", "--arc", "--kick", "--rot", "--exit-back", "--alone-wait", "--under-cap", "--cut-scale", "--hole-scale", "--busy-scale", "--switch-lead", "--drop-penalty", "--opener-weight", "--warm-up", "--relearn", "--clear-margin", "--learn-from", "--measured", "--measured-weight", "--swap-from", "--cue-weight", "--voice-overlap": _ = args.removeFirst()
@@ -93,6 +93,9 @@ if CommandLine.arguments.contains("--a-tail") { TransitionBuilder.aTail = true }
 if let k = CommandLine.arguments.firstIndex(of: "--voice-overlap") { AutoPlacement.voiceOverlap = Double(CommandLine.arguments[k + 1])! / 4 }
 if let k = CommandLine.arguments.firstIndex(of: "--cue-weight") { AutoPlacement.cueWeight = Float(CommandLine.arguments[k + 1])! }
 if CommandLine.arguments.contains("--b-with-swap") { TransitionBuilder.bMelodyWithSwap = true }
+if CommandLine.arguments.contains("--b-quick") { TransitionBuilder.bQuick = true }
+if CommandLine.arguments.contains("--b-staged") { TransitionBuilder.bQuick = false }
+if CommandLine.arguments.contains("--carry-any-groove") { AutoPlacement.carryWithoutGroove = true }
 if CommandLine.arguments.contains("--hook-first") { TrackStructure.hookAtFirstBar = true }
 if let k = CommandLine.arguments.firstIndex(of: "--warm-up") { SetOrdering.warmUpShare = Double(CommandLine.arguments[k + 1])! }
 
