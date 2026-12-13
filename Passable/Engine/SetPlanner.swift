@@ -582,7 +582,7 @@ enum PairCosts {
     /// Bumped whenever planning or pricing changes; the cut price is part
     /// of it (0.1.5 raised it from 3 to 15 under the same version, and
     /// Auto-Order went on reading prices made at 3).
-    static let planner = "46"
+    static let planner = "47"
     static var version: String {
         "\(planner)-cut\(MixMath.cutCost)" + "-clash\(MixMath.clashCost)" + (TrackStructure.hookAtFirstBar ? "-hook0" : "")
     }

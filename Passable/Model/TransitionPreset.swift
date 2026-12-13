@@ -57,14 +57,20 @@ struct TransitionBuilder {
     nonisolated(unsafe) static var aTail = false
     /// B's melody comes in with the low swap (passable-render --b-with-swap).
     nonisolated(unsafe) static var bMelodyWithSwap = false
-    /// B's tops and its melody open their filters over a bar each, rather
-    /// than over a quarter (tops) and an eighth (melody) of the blend; the
-    /// swap and the voices stay where they are. Measured against 22 real
-    /// DJ sets, B took 55 beats to reach full level where DJs take 8; this
-    /// brings it in sooner without moving the vocal handover, and scored
-    /// better or the same on all four test sets (536.1 -> 523.4).
-    /// (passable-render --b-staged: the old, slower opening.)
+    /// B's tops and its melody open their filters over half a bar each,
+    /// rather than over a quarter (tops) and an eighth (melody) of the
+    /// blend; the swap and the voices stay where they are. Measured against
+    /// 22 real DJ sets, B took 55 beats to reach full level where DJs take
+    /// 8; this brings it in sooner without moving the vocal handover.
+    /// Defect score on four test sets: old 536.1, two bars 545.9, one bar
+    /// 523.4, half a bar 519.1 (no set worse than old), a quarter bar
+    /// worse again and ticks on a switch.
+    /// (passable-render --b-staged: the old opening; --b-open BARS.)
     nonisolated(unsafe) static var bQuick = true
+    nonisolated(unsafe) static var bOpenBars = 0.5
+    /// Where B's melody comes in, as a share of the blend (at most a
+    /// quarter, never before bar 1; passable-render --b-melody SHARE).
+    nonisolated(unsafe) static var bMelodyShare = 0.25
 
     /// Master-timeline seconds where B enters (bar 0 of the transition).
     let start: Double
@@ -1189,7 +1195,7 @@ struct TransitionBuilder {
                 // B's hats, snares and percussion in on the first downbeat
                 // (the low kill keeps its kick out), high-passed cleanly above
                 // the snare body (~1.5 kHz) so bar 0 enters silky without a pop.
-                bringIn(.drums, at: 0, filter: 0.83, open: Self.bQuick ? min(1, sw) : min(q, sw))
+                bringIn(.drums, at: 0, filter: 0.83, open: Self.bQuick ? min(Self.bOpenBars, sw) : min(q, sw))
             } else if hats {
                 automate(.b, .drums, .volume, [(0, 0, .hold), (0.001, 1, .linear)])
                 automate(.b, .drums, .filter, [(0, Self.hatsFilter, .hold), (sw - 0.001, Self.hatsFilter, .hold), (sw, 0.5, .linear)])
@@ -1267,8 +1273,8 @@ struct TransitionBuilder {
                 // (passable-render --b-with-swap: B's melody comes in with
                 // its kick and bass, opening over a bar, as a DJ's quick mix
                 // brings the whole song in)
-                let bMelAt = Self.bMelodyWithSwap && !carry ? min(q, sw) : q
-                let bMelOpen = Self.bMelodyWithSwap && !carry ? bMelAt + 1.0 : carry || Self.bQuick ? q + 1.0 : q + max(1, q / 2)
+                let bMelAt = Self.bMelodyWithSwap && !carry ? min(q, sw) : carry ? q : min(q, max(1, n * Self.bMelodyShare))
+                let bMelOpen = Self.bMelodyWithSwap && !carry ? bMelAt + 1.0 : carry ? q + 1.0 : Self.bQuick ? q + Self.bOpenBars : q + max(1, q / 2)
                 if under > 0.25, lift > bMelAt + 0.01 {
                     // Under A's voice for as long as it sings (gentle volume +
                     // mid vocal pocket), then smoothly riding up to full over

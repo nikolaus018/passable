@@ -1887,7 +1887,9 @@ enum AutoPlacement {
         }
         // (B's melody comes in with the swap and A's fades to the end in
         // the DJ-shaped variants: see TransitionBuilder.bMelodyWithSwap/aTail)
-        let q = TransitionBuilder.bMelodyWithSwap && preset == .stemSwap ? min(n / 4, Int(sw)) : n / 4
+        let q = preset != .stemSwap ? n / 4
+            : TransitionBuilder.bMelodyWithSwap ? min(n / 4, Int(sw))
+            : min(n / 4, max(1, Int(Double(n) * TransitionBuilder.bMelodyShare)))
         let dissolveEnd = TransitionBuilder.aTail && preset == .stemSwap ? n
             : Int(TransitionBuilder.melodyDissolve(preset, bars: n, switchAt: sw)) + 2
         let until = max(q + 1, dissolveEnd)
